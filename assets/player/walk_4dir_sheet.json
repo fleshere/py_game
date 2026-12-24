@@ -1,0 +1,20 @@
+{
+  "image": "walk_4dir_sheet.png",
+  "frame_width": 128,
+  "frame_height": 128,
+  "cols": 3,
+  "rows": 4,
+  "idle_col": 1,
+  "walk_sequence": [
+    0,
+    1,
+    2,
+    1
+  ],
+  "directions": {
+    "down": 0,
+    "left": 1,
+    "right": 2,
+    "up": 3
+  }
+}

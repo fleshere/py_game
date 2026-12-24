@@ -35,14 +35,14 @@ HEIGHT = 720
 FPS = 60  # 목표 초당 프레임 수
 
 # 색상 정의: (R, G, B) 각 채널은 0~255 정수
-BG_COLOR = (14, 18, 34)       # 밤하늘 배경색
-WHITE = (240, 244, 255)       # 기본 텍스트 및 강조색
-MUTED = (150, 165, 195)       # 보조 텍스트(최고 점수, 조작 안내)
-PLAYER_COLOR = (80, 210, 255) # 플레이어 우주선 색
-ENGINE_COLOR = (255, 190, 70) # 우주선 엔진 불꽃 색
-BULLET_COLOR = (255, 245, 140)# 총알 색
-ENEMY_NORMAL = (235, 95, 110) # 일반 적 색
-ENEMY_FAST = (255, 200, 75)   # 빠른 적 색
+BG_COLOR = (14, 18, 34)  # 밤하늘 배경색
+WHITE = (240, 244, 255)  # 기본 텍스트 및 강조색
+MUTED = (150, 165, 195)  # 보조 텍스트(최고 점수, 조작 안내)
+PLAYER_COLOR = (80, 210, 255)  # 플레이어 우주선 색
+ENGINE_COLOR = (255, 190, 70)  # 우주선 엔진 불꽃 색
+BULLET_COLOR = (255, 245, 140)  # 총알 색
+ENEMY_NORMAL = (235, 95, 110)  # 일반 적 색
+ENEMY_FAST = (255, 200, 75)  # 빠른 적 색
 ENEMY_TANK = (180, 115, 255)  # 단단한 적(체력 2) 색
 
 
@@ -72,8 +72,8 @@ class Star:
 class Bullet:
     """플레이어가 발사한 총알 하나를 표현합니다."""
 
-    rect: pygame.Rect      # 위치와 크기, 충돌 박스를 동시에 관리하는 사각형 객체
-    speed: float = 700.0   # 초당 이동 픽셀 수
+    rect: pygame.Rect  # 위치와 크기, 충돌 박스를 동시에 관리하는 사각형 객체
+    speed: float = 700.0  # 초당 이동 픽셀 수
 
     def update(self, dt: float) -> None:
         """y좌표를 줄여서 총알을 화면 위쪽 방향으로 이동시킵니다."""
@@ -118,9 +118,13 @@ class Enemy:
             # 피해를 입었을 때만 머리 위에 남은 체력 바를 표시합니다.
             if self.hp < self.max_hp:
                 ratio = max(self.hp / self.max_hp, 0.0)
-                bar_rect = pygame.Rect(self.rect.left, self.rect.top - 8, self.rect.width, 4)
+                bar_rect = pygame.Rect(
+                    self.rect.left, self.rect.top - 8, self.rect.width, 4
+                )
                 pygame.draw.rect(surface, (60, 60, 80), bar_rect)
-                fill_rect = pygame.Rect(bar_rect.left, bar_rect.top, int(bar_rect.width * ratio), 4)
+                fill_rect = pygame.Rect(
+                    bar_rect.left, bar_rect.top, int(bar_rect.width * ratio), 4
+                )
                 pygame.draw.rect(surface, (120, 255, 160), fill_rect)
         else:
             # 일반 적: 둥근 사각형 몸체 + 간단한 눈 2개
@@ -136,10 +140,10 @@ class Particle:
 
     x: float
     y: float
-    vx: float       # x방향 속도 (픽셀/초)
-    vy: float       # y방향 속도 (픽셀/초)
-    life: float     # 남은 수명(초)
-    max_life: float # 처음 수명(크기 비율 계산에 사용)
+    vx: float  # x방향 속도 (픽셀/초)
+    vy: float  # y방향 속도 (픽셀/초)
+    life: float  # 남은 수명(초)
+    max_life: float  # 처음 수명(크기 비율 계산에 사용)
     radius: float
     color: tuple[int, int, int]
 
@@ -164,16 +168,16 @@ class Player:
     def __init__(self) -> None:
         # 충돌 박스와 그리기 기준으로 사용할 42x38 크기의 사각형
         self.rect = pygame.Rect(0, 0, 42, 38)
-        self.speed = 380.0          # 초당 이동 픽셀 수
-        self.fire_interval = 0.16   # 총알 발사 간격(초) -> 작을수록 연사가 빠름
+        self.speed = 380.0  # 초당 이동 픽셀 수
+        self.fire_interval = 0.16  # 총알 발사 간격(초) -> 작을수록 연사가 빠름
         self.reset()
 
     def reset(self) -> None:
         """게임 시작 또는 재시작 시 플레이어 상태를 초기화합니다."""
         self.rect.midbottom = (WIDTH // 2, HEIGHT - 48)
         self.lives = 3
-        self.fire_cooldown = 0.0    # 다음 발사까지 남은 대기 시간
-        self.invincible_timer = 0.0 # 피격 직후 무적 유지 시간
+        self.fire_cooldown = 0.0  # 다음 발사까지 남은 대기 시간
+        self.invincible_timer = 0.0  # 피격 직후 무적 유지 시간
 
     def update(self, dt: float, keys: pygame.key.ScancodeWrapper) -> None:
         """현재 눌려 있는 키 상태를 읽어 우주선을 이동시키고 타이머를 갱신합니다."""
@@ -234,7 +238,12 @@ class Player:
         pygame.draw.polygon(surface, ENGINE_COLOR, flame)
 
         # 꼭짓점 4개로 날개가 파인 삼각형 우주선 본체를 그립니다.
-        body = [(cx, top), (self.rect.left, bottom), (cx, bottom - 9), (self.rect.right, bottom)]
+        body = [
+            (cx, top),
+            (self.rect.left, bottom),
+            (cx, bottom - 9),
+            (self.rect.right, bottom),
+        ]
         pygame.draw.polygon(surface, PLAYER_COLOR, body)
         # 조종석(콕핏) 원
         pygame.draw.circle(surface, WHITE, (cx, top + 18), 5)
@@ -356,9 +365,9 @@ def main() -> None:
     particles: list[Particle] = []
 
     score = 0
-    high_score = 0      # 프로그램 실행 중 유지되는 최고 점수
-    elapsed = 0.0       # 현재 판 누적 플레이 시간(난이도 조절 및 불꽃 애니메이션용)
-    spawn_timer = 0.5   # 다음 적 등장까지 남은 시간
+    high_score = 0  # 프로그램 실행 중 유지되는 최고 점수
+    elapsed = 0.0  # 현재 판 누적 플레이 시간(난이도 조절 및 불꽃 애니메이션용)
+    spawn_timer = 0.5  # 다음 적 등장까지 남은 시간
     game_over = False
 
     def reset_game() -> None:
@@ -448,7 +457,13 @@ def main() -> None:
                         enemies.remove(hit_enemy)
                     else:
                         # 아직 살아남은 단단한 적에게는 작은 흰색 피격 불꽃만 표시
-                        spawn_explosion(particles, bullet.rect.centerx, bullet.rect.top, WHITE, count=5)
+                        spawn_explosion(
+                            particles,
+                            bullet.rect.centerx,
+                            bullet.rect.top,
+                            WHITE,
+                            count=5,
+                        )
                 else:
                     remaining_bullets.append(bullet)
             bullets = remaining_bullets
@@ -460,16 +475,30 @@ def main() -> None:
                     # 화면 아래로 벗어난 적은 목숨을 깎지 않고 그대로 제거
                     continue
 
-                if player.invincible_timer <= 0.0 and player.rect.colliderect(enemy.rect):
+                if player.invincible_timer <= 0.0 and player.rect.colliderect(
+                    enemy.rect
+                ):
                     player.lives -= 1
                     player.invincible_timer = 1.5  # 연속 피격 방지용 1.5초 무적
-                    spawn_explosion(particles, enemy.rect.centerx, enemy.rect.centery, PLAYER_COLOR, count=16)
+                    spawn_explosion(
+                        particles,
+                        enemy.rect.centerx,
+                        enemy.rect.centery,
+                        PLAYER_COLOR,
+                        count=16,
+                    )
 
                     if player.lives <= 0:
                         game_over = True
                         if score > high_score:
                             high_score = score
-                        spawn_explosion(particles, player.rect.centerx, player.rect.centery, ENGINE_COLOR, count=24)
+                        spawn_explosion(
+                            particles,
+                            player.rect.centerx,
+                            player.rect.centery,
+                            ENGINE_COLOR,
+                            count=24,
+                        )
                     continue
 
                 remaining_enemies.append(enemy)
@@ -484,7 +513,9 @@ def main() -> None:
         screen.fill(BG_COLOR)  # 이전 프레임 잔상을 지우기 위해 배경색으로 전체 채우기
 
         for star in stars:
-            pygame.draw.circle(screen, star.color, (int(star.x), int(star.y)), star.radius)
+            pygame.draw.circle(
+                screen, star.color, (int(star.x), int(star.y)), star.radius
+            )
 
         for bullet in bullets:
             pygame.draw.rect(screen, BULLET_COLOR, bullet.rect, border_radius=3)
@@ -511,19 +542,31 @@ def main() -> None:
             life_icon = [(x, y), (x - 9, y + 16), (x + 9, y + 16)]
             pygame.draw.polygon(screen, PLAYER_COLOR, life_icon)
 
-        hint_surf = small_font.render("Move: Arrow/WASD   Shoot: Space   Quit: ESC", True, MUTED)
+        hint_surf = small_font.render(
+            "Move: Arrow/WASD   Shoot: Space   Quit: ESC", True, MUTED
+        )
         screen.blit(hint_surf, (16, HEIGHT - 28))
 
         # 게임 오버 시 반투명 덮개와 안내 문구 표시
         if game_over:
             screen.blit(overlay, (0, 0))
             over_surf = title_font.render("GAME OVER", True, WHITE)
-            final_surf = hud_font.render(f"Final Score: {score}  (Best: {high_score})", True, BULLET_COLOR)
-            retry_surf = small_font.render("Press R to Restart  |  ESC to Quit", True, MUTED)
+            final_surf = hud_font.render(
+                f"Final Score: {score}  (Best: {high_score})", True, BULLET_COLOR
+            )
+            retry_surf = small_font.render(
+                "Press R to Restart  |  ESC to Quit", True, MUTED
+            )
             # get_rect(center=...)를 쓰면 글자 크기에 상관없이 화면 중앙에 깔끔하게 정렬됩니다.
-            screen.blit(over_surf, over_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 48)))
-            screen.blit(final_surf, final_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 12)))
-            screen.blit(retry_surf, retry_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 58)))
+            screen.blit(
+                over_surf, over_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 48))
+            )
+            screen.blit(
+                final_surf, final_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 12))
+            )
+            screen.blit(
+                retry_surf, retry_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 58))
+            )
 
         # --- (D) 지금까지 그린 버퍼를 실제 모니터 화면에 한 번에 반영 ---
         pygame.display.flip()
