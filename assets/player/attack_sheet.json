@@ -1,0 +1,30 @@
+{
+  "image": "attack_sheet.png",
+  "frame_width": 192,
+  "frame_height": 192,
+  "cols": 6,
+  "rows": 4,
+  "anchor": [
+    96,
+    152
+  ],
+  "fps": 18.0,
+  "hit_frames": [
+    2,
+    3
+  ],
+  "attack_sequence": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "directions": {
+    "down": 0,
+    "left": 1,
+    "right": 2,
+    "up": 3
+  }
+}

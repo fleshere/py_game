@@ -1,0 +1,43 @@
+{
+  "image": "slash_sheet.png",
+  "frame_width": 192,
+  "frame_height": 192,
+  "cols": 12,
+  "rows": 4,
+  "anchor": [
+    96,
+    152
+  ],
+  "fps": 36.0,
+  "hit_frames": [
+    4,
+    5,
+    6
+  ],
+  "attack_sequence": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "layer_order": {
+    "down": "front",
+    "left": "front",
+    "right": "front",
+    "up": "back"
+  },
+  "directions": {
+    "down": 0,
+    "left": 1,
+    "right": 2,
+    "up": 3
+  }
+}

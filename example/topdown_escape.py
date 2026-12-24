@@ -51,7 +51,10 @@ GRASS_LINE = (88, 148, 76)
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "player"
 TILES_DIR = Path(__file__).resolve().parent.parent / "assets" / "tiles"
+EFFECTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "effects"
 SHEET_JSON = ASSETS_DIR / "walk_4dir_sheet.json"
+ATTACK_JSON = ASSETS_DIR / "attack_sheet.json"
+SLASH_JSON = EFFECTS_DIR / "slash_sheet.json"
 
 # 단차(층)별 상판 / 옆벽 / 테두리 색상 팔레트
 TIER_PALETTES: dict[
@@ -82,6 +85,15 @@ class SpriteSheet4Dir:
 
         self.idle_col: int = meta.get("idle_col", 1)
         self.walk_sequence: list[int] = meta.get("walk_sequence", [0, 1, 2, 1])
+        self.attack_sequence: list[int] = meta.get(
+            "attack_sequence", list(range(cols))
+        )
+        self.fps: float = float(meta.get("fps", 18.0))
+        self.hit_frames: set[int] = set(meta.get("hit_frames", []))
+        self.layer_order: dict[str, str] = meta.get("layer_order", {})
+        raw_anchor = meta.get("anchor", [fw / 2.0, fh - 8.0])
+        self.anchor_x: int = round(raw_anchor[0] * scale)
+        self.anchor_y: int = round(raw_anchor[1] * scale)
         self.frames: dict[str, list[pygame.Surface]] = {}
         self.silhouettes: dict[str, list[pygame.Surface]] = {}
 
@@ -369,12 +381,21 @@ class Player25D:
     FOOT_W = 28
     FOOT_H = 18
 
-    def __init__(self, x: float, y: float, sprites: SpriteSheet4Dir) -> None:
+    def __init__(
+        self,
+        x: float,
+        y: float,
+        sprites: SpriteSheet4Dir,
+        attack_sprites: SpriteSheet4Dir | None = None,
+        slash_sprites: SpriteSheet4Dir | None = None,
+    ) -> None:
         self.x = x
         self.y = y
         self.z = 0.0
         self.vz = 0.0
         self.sprites = sprites
+        self.attack_sprites = attack_sprites
+        self.slash_sprites = slash_sprites
 
         self.direction = "right"
         self.walk_speed = 225.0
@@ -394,6 +415,13 @@ class Player25D:
         self.anim_timer = 0.0
         self.base_anim_fps = 10.0
 
+        # 공격 모션 상태 (Z 키 / 마우스 좌클릭)
+        self.is_attacking = False
+        self.attack_index = 0
+        self.attack_timer = 0.0
+        self.attack_cooldown = 0.0
+        self.attack_spark_emitted = False
+
     @property
     def foot_rect(self) -> pygame.Rect:
         return pygame.Rect(
@@ -403,7 +431,26 @@ class Player25D:
             self.FOOT_H,
         )
 
+    def start_attack(self, aim_dir: str | None = None) -> None:
+        """공격 모션을 시작합니다 (aim_dir 지정 시 해당 방향을 바라보고 공격)."""
+        if self.attack_sprites is None or self.is_attacking or self.attack_cooldown > 0.0:
+            return
+        if aim_dir in ("down", "left", "right", "up"):
+            self.direction = aim_dir
+        self.is_attacking = True
+        self.attack_index = 0
+        self.attack_timer = 0.0
+        self.attack_spark_emitted = False
+
     def handle_keydown(self, key: int) -> None:
+        if key == pygame.K_z:
+            self.start_attack()
+            return
+        if key == pygame.K_SPACE:
+            self.jump_buffer = 0.11
+            return
+        if self.is_attacking:
+            return
         if key in (pygame.K_LEFT, pygame.K_a):
             self.direction = "left"
         elif key in (pygame.K_RIGHT, pygame.K_d):
@@ -412,8 +459,6 @@ class Player25D:
             self.direction = "up"
         elif key in (pygame.K_DOWN, pygame.K_s):
             self.direction = "down"
-        elif key == pygame.K_SPACE:
-            self.jump_buffer = 0.11
 
     def _move_axis(self, dx: float, dy: float, platforms: list[Platform25D]) -> None:
         """현재 높이(z)보다 높은 발판은 벽으로 간주해 x, y 축별로 밀어냅니다."""
@@ -491,21 +536,25 @@ class Player25D:
             iy += 1.0
 
         moving_now = (ix != 0.0) or (iy != 0.0)
-        if ix != 0.0 and iy == 0.0:
-            self.direction = "left" if ix < 0 else "right"
-        elif iy != 0.0 and ix == 0.0:
-            self.direction = "up" if iy < 0 else "down"
-        elif ix != 0.0 and iy != 0.0:
-            if self.direction in ("left", "right"):
+        if not self.is_attacking:
+            if ix != 0.0 and iy == 0.0:
                 self.direction = "left" if ix < 0 else "right"
-            else:
+            elif iy != 0.0 and ix == 0.0:
                 self.direction = "up" if iy < 0 else "down"
+            elif ix != 0.0 and iy != 0.0:
+                if self.direction in ("left", "right"):
+                    self.direction = "left" if ix < 0 else "right"
+                else:
+                    self.direction = "up" if iy < 0 else "down"
+        if ix != 0.0 and iy != 0.0:
             inv = 1.0 / math.sqrt(2.0)
             ix *= inv
             iy *= inv
 
         is_running = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
         speed = self.walk_speed * (self.run_multiplier if is_running else 1.0)
+        if self.is_attacking:
+            speed *= 0.45  # 공격 중에는 방향을 고정하고 이동 속도만 살짝 감속
         self._move_axis(ix * speed * dt, iy * speed * dt, platforms)
 
         # 3) 발아래 지면 높이(support_z) 계산: 현재 내 발이 겹친 발판 중 내 높이 이하에서 가장 높은 면
@@ -601,8 +650,58 @@ class Player25D:
             self.standing_plat = best_plat
             self.support_z = best_z
 
-        # 6) 걷기 / 점프 애니메이션 프레임 갱신
-        if not self.on_ground:
+        # 6) 공격 / 걷기 / 점프 애니메이션 프레임 갱신
+        if self.attack_cooldown > 0.0:
+            self.attack_cooldown = max(0.0, self.attack_cooldown - dt)
+
+        if self.is_attacking and self.attack_sprites is not None:
+            dur = 1.0 / self.attack_sprites.fps
+            self.attack_timer += dt
+            while self.attack_timer >= dur:
+                self.attack_timer -= dur
+                self.attack_index += 1
+                if self.attack_index >= len(self.attack_sprites.attack_sequence):
+                    self.is_attacking = False
+                    self.attack_index = 0
+                    self.attack_timer = 0.0
+                    self.attack_cooldown = 0.06
+                    break
+
+            # 타격 정점 프레임에서 시안-골드 검기 스파크 파티클 살짝 연출
+            if (
+                self.is_attacking
+                and not self.attack_spark_emitted
+                and self.attack_sprites.attack_sequence[self.attack_index]
+                in self.attack_sprites.hit_frames
+            ):
+                self.attack_spark_emitted = True
+                ox, oy = {
+                    "down": (0.0, 26.0),
+                    "up": (0.0, -34.0),
+                    "left": (-32.0, -10.0),
+                    "right": (32.0, -10.0),
+                }[self.direction]
+                for _ in range(7):
+                    ang = random.uniform(0, math.tau)
+                    spd = random.uniform(35, 110)
+                    col = random.choice(
+                        [(110, 235, 255), (255, 230, 110), (225, 250, 255)]
+                    )
+                    particles.append(
+                        DustParticle(
+                            self.x + ox,
+                            self.y + oy,
+                            self.z + 18,
+                            math.cos(ang) * spd,
+                            math.sin(ang) * spd * 0.55,
+                            random.uniform(10, 55),
+                            0.20,
+                            0.20,
+                            random.uniform(2.5, 4.5),
+                            col,
+                        )
+                    )
+        elif not self.on_ground:
             # 공중에서는 발을 벌린 역동적인 걸음 프레임(0 또는 2) 유지
             self.anim_index = 0 if self.vz >= 0 else 2
         elif moving_now:
@@ -628,6 +727,12 @@ class Player25D:
             return self.sprites.idle_col
         return self.sprites.walk_sequence[self.anim_index]
 
+    def _active_sheet_and_col(self) -> tuple[SpriteSheet4Dir, int]:
+        if self.is_attacking and self.attack_sprites is not None:
+            col = self.attack_sprites.attack_sequence[self.attack_index]
+            return self.attack_sprites, col
+        return self.sprites, self.current_col
+
     def draw(
         self,
         surface: pygame.Surface,
@@ -635,10 +740,12 @@ class Player25D:
         cam_y: float,
         silhouette_only: bool = False,
     ) -> None:
+        sheet, col = self._active_sheet_and_col()
+        dx = round(self.x - cam_x - sheet.anchor_x)
+        dy = round(self.y - self.z - cam_y - sheet.anchor_y)
+
         if silhouette_only:
-            sil = self.sprites.silhouettes[self.direction][self.current_col]
-            dx = round(self.x - cam_x - self.sprites.frame_width / 2)
-            dy = round(self.y - self.z - cam_y - self.sprites.frame_height + 8)
+            sil = sheet.silhouettes[self.direction][col]
             surface.blit(sil, (dx, dy))
             return
 
@@ -658,11 +765,30 @@ class Player25D:
             ),
         )
 
-        # 2) 캐릭터 본체는 y - z 위치에 렌더링
-        frame = self.sprites.frames[self.direction][self.current_col]
-        dx = round(self.x - cam_x - self.sprites.frame_width / 2)
-        dy = round(self.y - self.z - cam_y - self.sprites.frame_height + 8)
-        surface.blit(frame, (dx, dy))
+        # 2) 캐릭터 본체 + 분리된 검광 이펙트 런타임 합성 (공격 진행률 기준 동기화 -> 이펙트 컷수가 2배여도 100% 부드럽게 재생!)
+        frame = sheet.frames[self.direction][col]
+        if self.is_attacking and self.slash_sprites is not None and self.attack_sprites is not None:
+            vfx = self.slash_sprites
+            total_char = len(self.attack_sprites.attack_sequence)
+            progress = (
+                self.attack_index + self.attack_timer * self.attack_sprites.fps
+            ) / max(1, total_char)
+            vfx_idx = min(
+                len(vfx.attack_sequence) - 1,
+                max(0, int(progress * len(vfx.attack_sequence))),
+            )
+            vfx_col = vfx.attack_sequence[vfx_idx]
+            vfx_frame = vfx.frames[self.direction][vfx_col]
+            vdx = round(self.x - cam_x - vfx.anchor_x)
+            vdy = round(self.y - self.z - cam_y - vfx.anchor_y)
+            if vfx.layer_order.get(self.direction, "front") == "back":
+                surface.blit(vfx_frame, (vdx, vdy))
+                surface.blit(frame, (dx, dy))
+            else:
+                surface.blit(frame, (dx, dy))
+                surface.blit(vfx_frame, (vdx, vdy))
+        else:
+            surface.blit(frame, (dx, dy))
 
 
 # ---------------------------------------------------------------------------
@@ -868,7 +994,7 @@ def draw_hud(
     elapsed: float,
     cp_unlocked: bool,
 ) -> None:
-    panel = pygame.Surface((390, 94), pygame.SRCALPHA)
+    panel = pygame.Surface((512, 94), pygame.SRCALPHA)
     pygame.draw.rect(panel, (16, 22, 34, 198), panel.get_rect(), border_radius=10)
     surface.blit(panel, (14, 14))
 
@@ -885,7 +1011,7 @@ def draw_hud(
         (170, 215, 255),
     )
     line3 = font_sm.render(
-        "방향키/WASD: 이동 | Space: 점프 | Shift: 달리기 | R: 재시작",
+        "WASD/방향키: 이동 | Space: 점프 | Z/좌클릭: 공격 | Shift: 달리기 | R: 재시작",
         True,
         (175, 190, 210),
     )
@@ -908,6 +1034,12 @@ def main() -> None:
     font_sm = pygame.font.SysFont("malgungothic,applegothic,consolas", 14)
 
     sprites = SpriteSheet4Dir(SHEET_JSON, scale=0.78)
+    attack_sprites = (
+        SpriteSheet4Dir(ATTACK_JSON, scale=0.78) if ATTACK_JSON.exists() else None
+    )
+    slash_sprites = (
+        SpriteSheet4Dir(SLASH_JSON, scale=0.78) if SLASH_JSON.exists() else None
+    )
     tileset = TileSet(TILES_DIR)
     floor_surface = build_world_floor(font_sm, tileset)
 
@@ -915,7 +1047,7 @@ def main() -> None:
         list[Platform25D], pygame.Vector3, pygame.Vector3, Player25D
     ]:
         plats, cp, port = build_course()
-        pl = Player25D(420.0, 1020.0, sprites)
+        pl = Player25D(420.0, 1020.0, sprites, attack_sprites, slash_sprites)
         return plats, cp, port, pl
 
     platforms, checkpoint, portal, player = reset_game()
@@ -956,6 +1088,21 @@ def main() -> None:
                     player.on_ground = True
                 elif not cleared:
                     player.handle_keydown(event.key)
+            elif (
+                event.type == pygame.MOUSEBUTTONDOWN
+                and event.button == 1
+                and not cleared
+            ):
+                # 마우스 좌클릭: 클릭한 방향(4방향 중 가장 가까운 방향)을 향해 공격!
+                mx, my = event.pos
+                px = player.x - cam_x
+                py = player.y - player.z - cam_y - 36
+                dx_m, dy_m = mx - px, my - py
+                if abs(dx_m) >= abs(dy_m):
+                    aim_dir = "right" if dx_m >= 0 else "left"
+                else:
+                    aim_dir = "down" if dy_m >= 0 else "up"
+                player.start_attack(aim_dir=aim_dir)
 
         keys = pygame.key.get_pressed()
 
