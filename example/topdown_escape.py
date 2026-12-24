@@ -50,6 +50,7 @@ GRASS_B = (98, 162, 84)
 GRASS_LINE = (88, 148, 76)
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "player"
+TILES_DIR = Path(__file__).resolve().parent.parent / "assets" / "tiles"
 SHEET_JSON = ASSETS_DIR / "walk_4dir_sheet.json"
 
 # 단차(층)별 상판 / 옆벽 / 테두리 색상 팔레트
@@ -110,6 +111,99 @@ class SpriteSheet4Dir:
         self.frame_height = sample.get_height()
 
 
+class TileSet:
+    """assets/tiles/의 심리스 바닥·발판 텍스쳐를 로드하고 캐시합니다 (미존재 시 단색 폴백)."""
+
+    def __init__(self, tiles_dir: Path) -> None:
+        self.grass_tiles: list[pygame.Surface] = []
+        for name in (
+            "floor_grass_0.png",
+            "floor_grass_1.png",
+            "floor_grass_flower.png",
+        ):
+            p = tiles_dir / name
+            if p.exists():
+                self.grass_tiles.append(pygame.image.load(str(p)).convert())
+
+        self.plat_top: dict[int, pygame.Surface] = {}
+        self.plat_wall: dict[int, pygame.Surface] = {}
+        fallback_top = self._load_opt(tiles_dir / "plat_top_stone.png")
+        fallback_wall = self._load_opt(tiles_dir / "plat_wall_stone.png")
+
+        for tier in range(1, 6):
+            top_img = (
+                self._load_opt(tiles_dir / f"plat_top_{tier}f.png") or fallback_top
+            )
+            wall_img = (
+                self._load_opt(tiles_dir / f"plat_wall_{tier}f.png") or fallback_wall
+            )
+            if top_img is not None:
+                self.plat_top[tier] = top_img
+            if wall_img is not None:
+                self.plat_wall[tier] = wall_img
+
+        self._baked_cache: dict[tuple[str, int, int, int], pygame.Surface] = {}
+
+    @staticmethod
+    def _load_opt(path: Path) -> pygame.Surface | None:
+        return pygame.image.load(str(path)).convert() if path.exists() else None
+
+    @staticmethod
+    def _tile_fill(tile: pygame.Surface, w: int, h: int) -> pygame.Surface:
+        surf = pygame.Surface((w, h)).convert()
+        tw, th = tile.get_size()
+        for y in range(0, h, th):
+            for x in range(0, w, tw):
+                surf.blit(tile, (x, y))
+        return surf
+
+    @staticmethod
+    def _apply_round_mask(
+        src: pygame.Surface,
+        radius_top: int = 0,
+        radius_bottom: int = 0,
+    ) -> pygame.Surface:
+        w, h = src.get_size()
+        out = pygame.Surface((w, h), pygame.SRCALPHA)
+        out.blit(src, (0, 0))
+        mask = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(
+            mask,
+            (255, 255, 255, 255),
+            mask.get_rect(),
+            border_top_left_radius=radius_top,
+            border_top_right_radius=radius_top,
+            border_bottom_left_radius=radius_bottom,
+            border_bottom_right_radius=radius_bottom,
+        )
+        out.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MULT)
+        return out
+
+    def get_platform_top(self, tier: int, w: int, h: int) -> pygame.Surface | None:
+        tile = self.plat_top.get(tier)
+        if tile is None:
+            return None
+        key = ("top", tier, w, h)
+        cached = self._baked_cache.get(key)
+        if cached is None:
+            filled = self._tile_fill(tile, w, h)
+            cached = self._apply_round_mask(filled, radius_top=6, radius_bottom=6)
+            self._baked_cache[key] = cached
+        return cached
+
+    def get_platform_wall(self, tier: int, w: int, h: int) -> pygame.Surface | None:
+        tile = self.plat_wall.get(tier)
+        if tile is None:
+            return None
+        key = ("wall", tier, w, h)
+        cached = self._baked_cache.get(key)
+        if cached is None:
+            filled = self._tile_fill(tile, w, h)
+            cached = self._apply_round_mask(filled, radius_top=0, radius_bottom=6)
+            self._baked_cache[key] = cached
+        return cached
+
+
 # ---------------------------------------------------------------------------
 # 3. 발판 · 파티클 오브젝트
 # ---------------------------------------------------------------------------
@@ -165,6 +259,7 @@ class Platform25D:
         cam_x: float,
         cam_y: float,
         font_sm: pygame.font.Font,
+        tileset: TileSet | None = None,
     ) -> None:
         top_col, wall_col, border_col = TIER_PALETTES.get(self.tier, TIER_PALETTES[1])
         sx = round(self.rect.x - cam_x)
@@ -186,17 +281,21 @@ class Platform25D:
         # 2) 앞쪽 수직 절벽면(두께): 상판 아랫변(sy + h - tz) ~ 바닥 아랫변(sy + h)
         if tz > 0:
             wall_rect = pygame.Rect(sx, sy + h - tz, w, tz)
-            pygame.draw.rect(
-                surface,
-                wall_col,
-                wall_rect,
-                border_bottom_left_radius=6,
-                border_bottom_right_radius=6,
-            )
+            wall_tex = tileset.get_platform_wall(self.tier, w, tz) if tileset else None
+            if wall_tex is not None:
+                surface.blit(wall_tex, wall_rect.topleft)
+            else:
+                pygame.draw.rect(
+                    surface,
+                    wall_col,
+                    wall_rect,
+                    border_bottom_left_radius=6,
+                    border_bottom_right_radius=6,
+                )
             # 단차 높이를 눈으로 쉽게 가늠할 수 있도록 STEP_Z 간격 층 무늬 표시
             for step in range(STEP_Z, tz, STEP_Z):
                 ly = sy + h - step
-                pygame.draw.line(surface, border_col, (sx + 2, ly), (sx + w - 3, ly), 1)
+                pygame.draw.line(surface, border_col, (sx + 2, ly), (sx + w - 3, ly), 2)
             pygame.draw.rect(
                 surface,
                 border_col,
@@ -208,18 +307,27 @@ class Platform25D:
 
         # 3) 윗면(상판): 실제 바닥 좌표에서 top_z 만큼 위로 올려 그림
         top_rect = pygame.Rect(sx, sy - tz, w, h)
-        pygame.draw.rect(surface, top_col, top_rect, border_radius=6)
+        top_tex = tileset.get_platform_top(self.tier, w, h) if tileset else None
+        if top_tex is not None:
+            surface.blit(top_tex, top_rect.topleft)
+        else:
+            pygame.draw.rect(surface, top_col, top_rect, border_radius=6)
         # 상판 안쪽 밝은 하이라이트 테두리
-        hl = tuple(min(255, c + 24) for c in top_col)
-        pygame.draw.rect(surface, hl, top_rect.inflate(-8, -8), 2, border_radius=4)
+        hl = tuple(min(255, c + 28) for c in top_col)
+        pygame.draw.rect(surface, hl, top_rect.inflate(-6, -6), 2, border_radius=4)
         pygame.draw.rect(surface, border_col, top_rect, 2, border_radius=6)
 
-        # 움직이는 발판 화살표 또는 층수 라벨 표시
+        # 움직이는 발판 화살표 또는 층수 라벨 표시 (타일 위에서도 선명하게 보이도록 반투명 배지)
         tag = f"{self.tier}F" + (
             " <>" if self.move_axis == "x" else (" ^v" if self.move_axis == "y" else "")
         )
-        txt = font_sm.render(tag, True, border_col)
-        surface.blit(txt, (top_rect.x + 8, top_rect.y + 6))
+        txt = font_sm.render(tag, True, (250, 252, 255))
+        badge = pygame.Surface(
+            (txt.get_width() + 10, txt.get_height() + 4), pygame.SRCALPHA
+        )
+        pygame.draw.rect(badge, (20, 26, 36, 155), badge.get_rect(), border_radius=4)
+        surface.blit(badge, (top_rect.x + 6, top_rect.y + 5))
+        surface.blit(txt, (top_rect.x + 11, top_rect.y + 7))
 
 
 @dataclass
@@ -284,7 +392,7 @@ class Player25D:
         self.is_moving = False
         self.anim_index = 0
         self.anim_timer = 0.0
-        self.base_anim_fps = 8.5
+        self.base_anim_fps = 10.0
 
     @property
     def foot_rect(self) -> pygame.Rect:
@@ -610,23 +718,40 @@ def build_course() -> tuple[list[Platform25D], pygame.Vector3, pygame.Vector3]:
     return platforms, checkpoint, portal
 
 
-def build_world_floor(font_sm: pygame.font.Font) -> pygame.Surface:
+def build_world_floor(
+    font_sm: pygame.font.Font, tileset: TileSet | None = None
+) -> pygame.Surface:
     """1600x1200 바닥 타일 배경을 시작 시 한 번만 생성합니다."""
     floor = pygame.Surface((WORLD_W, WORLD_H)).convert()
-    for y in range(0, WORLD_H, TILE_SIZE):
-        for x in range(0, WORLD_W, TILE_SIZE):
-            even = ((x // TILE_SIZE) + (y // TILE_SIZE)) % 2 == 0
-            rect = pygame.Rect(x, y, TILE_SIZE, TILE_SIZE)
-            pygame.draw.rect(floor, GRASS_A if even else GRASS_B, rect)
-            pygame.draw.rect(floor, GRASS_LINE, rect, 1)
+    if tileset is not None and tileset.grass_tiles:
+        rng = random.Random(42)
+        gt = tileset.grass_tiles
+        tw, th = gt[0].get_size()
+        weights = [0.55, 0.28, 0.17][: len(gt)]
+        for y in range(0, WORLD_H, th):
+            for x in range(0, WORLD_W, tw):
+                tile = rng.choices(gt, weights=weights, k=1)[0]
+                floor.blit(tile, (x, y))
+    else:
+        for y in range(0, WORLD_H, TILE_SIZE):
+            for x in range(0, WORLD_W, TILE_SIZE):
+                even = ((x // TILE_SIZE) + (y // TILE_SIZE)) % 2 == 0
+                rect = pygame.Rect(x, y, TILE_SIZE, TILE_SIZE)
+                pygame.draw.rect(floor, GRASS_A if even else GRASS_B, rect)
+                pygame.draw.rect(floor, GRASS_LINE, rect, 1)
 
     # 외곽 돌담 테두리
     pygame.draw.rect(floor, (70, 95, 62), floor.get_rect(), 14)
 
     # 시작 지점 바닥 안내 표시
-    pygame.draw.circle(floor, (132, 196, 112), (420, 1020), 46)
-    pygame.draw.circle(floor, (86, 142, 72), (420, 1020), 46, 3)
-    guide = font_sm.render("START -> 1F 점프!", True, (45, 78, 38))
+    start_pad = pygame.Surface((96, 96), pygame.SRCALPHA)
+    pygame.draw.circle(start_pad, (220, 245, 195, 110), (48, 48), 46)
+    pygame.draw.circle(start_pad, (64, 112, 52, 210), (48, 48), 46, 3)
+    floor.blit(start_pad, (420 - 48, 1020 - 48))
+
+    guide_shadow = font_sm.render("START -> 1F 점프!", True, (24, 48, 22))
+    guide = font_sm.render("START -> 1F 점프!", True, (248, 255, 232))
+    floor.blit(guide_shadow, (366, 1073))
     floor.blit(guide, (365, 1072))
     return floor
 
@@ -783,7 +908,8 @@ def main() -> None:
     font_sm = pygame.font.SysFont("malgungothic,applegothic,consolas", 14)
 
     sprites = SpriteSheet4Dir(SHEET_JSON, scale=0.78)
-    floor_surface = build_world_floor(font_sm)
+    tileset = TileSet(TILES_DIR)
+    floor_surface = build_world_floor(font_sm, tileset)
 
     def reset_game() -> tuple[
         list[Platform25D], pygame.Vector3, pygame.Vector3, Player25D
@@ -918,7 +1044,7 @@ def main() -> None:
                 behind_plats.append(p)
 
         for p in behind_plats:
-            p.draw(screen, cam_x, cam_y, font_sm)
+            p.draw(screen, cam_x, cam_y, font_sm, tileset)
             if p.label == "CHECKPOINT":
                 draw_checkpoint_flag(
                     screen, checkpoint, cp_unlocked, anim_time, cam_x, cam_y
@@ -931,7 +1057,7 @@ def main() -> None:
 
         occluded_by_any = False
         for p in front_occluders:
-            p.draw(screen, cam_x, cam_y, font_sm)
+            p.draw(screen, cam_x, cam_y, font_sm, tileset)
             if p.label == "CHECKPOINT":
                 draw_checkpoint_flag(
                     screen, checkpoint, cp_unlocked, anim_time, cam_x, cam_y
