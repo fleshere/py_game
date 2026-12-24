@@ -46,7 +46,22 @@
 
 ---
 
-## 4. 스프라이트 시트 후처리 스크립트 ([pack_walk_sheet.py](../../tools/pack_walk_sheet.py))
+### 4. [04_wan22_i2v_attack_motion.json](./04_wan22_i2v_attack_motion.json) — Wan 2.2 I2V 4-Step 순수 검 휘두르기 모션
+- **사용 모델**: `03_wan22_i2v_walk_cycle.json`과 동일한 Wan 2.2 14B Dual-Noise + LightX2V 4-Step LoRA 구조
+- **핵심 전략 — 캐릭터 모션과 검광 이펙트 분리 (실제 2D 액션 RPG 방식)**:
+  1. **왜 Wan 2.2에서 검광을 직접 뽑지 않는가?**
+     - AI 영상 모델에 검광까지 함께 맡기면 방향마다 360° 원을 그리거나, 처음부터 칼에 검광이 붙어 낫처럼 보이거나, 등 뒤에서 이펙트가 생기는 등 4방향 통일성이 깨지기 쉬움.
+  2. **Wan 2.2는 순수 물리 '직선 검 휘두르기'에만 집중**:
+     - 포지티브에 `plain straight silver shortsword`, `Pure physical sword swing with NO magic effects, NO glowing energy, NO slash trails` 명시
+     - 네거티브에 `magic effect, glowing energy, slash trail, slash arc, crescent wave, light ring, circle, scythe, sickle, curved blade`를 넣어 **팔·어깨·망토·직선 검 동작만 부드럽고 역동적으로** 생성
+  3. **넓은 여백의 `512×512` 입력 캔버스 (`length=25`)**:
+     - 캐릭터 키를 `280px`로 여유 있게 배치해 검을 머리 위로 들어 올리거나 앞으로 크게 뻗어도 캔버스 경계에 잘리지 않음.
+
+---
+
+## 5. 스프라이트 시트 후처리 스크립트
+
+### A. 걷기 시트 ([pack_walk_sheet.py](../../tools/pack_walk_sheet.py))
 
 Wan 2.2가 출력한 PNG 프레임 시퀀스를 게임용 `walk_4dir_sheet.png` + `walk_4dir_sheet.json`으로 변환하는 파이썬 도구입니다 (`pygame-ce`만 사용).
 
@@ -57,4 +72,21 @@ Wan 2.2가 출력한 PNG 프레임 시퀀스를 게임용 `walk_4dir_sheet.png` 
 ```powershell
 # 실행 예시
 d:\Study\py_game\.venv\Scripts\python.exe tools\pack_walk_sheet.py <Wan2.2_프레임_폴더>
+```
+
+### B. 공격 시트 & 독립 검광 이펙트 시트 ([pack_attack_sheet.py](../../tools/pack_attack_sheet.py))
+
+순수 직선 검 모션과 4방향 대칭 검광 이펙트를 **별도의 PNG + JSON 쌍으로 완전 분리**해 출력합니다 (파워업·속성 부여·무기 교체 시 이펙트만 독립적으로 교체/확대 가능):
+- **캐릭터 순수 공격 시트**: `assets/player/attack_sheet.png` + `attack_sheet.json` (`192×192` × `6열×4행`, `anchor: [96, 152]`, 이펙트 미포함)
+- **독립 검광 이펙트 시트**: `assets/effects/slash_sheet.png` + `slash_sheet.json` (`192×192` × `12열×4행`, `36 FPS`, `anchor: [96, 152]`, `layer_order` 포함 — 캐릭터 6컷의 2배 프레임으로 초매끄럽게 재생!) + 단독 검기 에셋 `assets/effects/slash.png`
+
+- **6프레임 부드러운 리듬 & 4방향 완벽한 통일성**:
+  - `Frame 0 (준비)` / `Frame 5 (회수)`: **검광 0%** — 순수 직선 검 자세만 보여 낫처럼 보이지 않음
+  - `Frame 1 → 2 → 3 → 4`: 4배 슈퍼샘플링(`768×768 → 192×192`)으로 그린 시안-골드-순백 반달 검광이 실제 검 궤적(하단 베기는 다리 앞쪽을 낮게 통과)을 따라 전방에만 매끄럽게 펼쳐졌다가 3가닥 잔상으로 흩어짐 (`down ⌣ / up ⌒ / left ( / right )` 완벽 대칭)
+- **2.5D 깊이감 런타임 레이어링**: `slash_sheet.json`의 `layer_order`에 따라 게임 렌더링 시 `down`/`left`/`right`는 캐릭터 앞, `up`은 캐릭터 뒤에 자동 합성합니다.
+- **걷기↔공격 픽셀 크기 100% 일치 (Anchor 설계)**: 걷기(`128×128`, 앵커 `[64, 120]`)와 동일한 캐릭터 키(`112px`)를 유지하면서 여백만 사방 `+32px` 확장(`192×192`, 앵커 `[96, 152]`)했습니다.
+
+```powershell
+# 실행 예시
+d:\Study\py_game\.venv\Scripts\python.exe tools\pack_attack_sheet.py <Wan2.2_순수검_프레임_폴더>
 ```
