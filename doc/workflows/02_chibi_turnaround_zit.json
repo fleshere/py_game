@@ -1,0 +1,164 @@
+{
+  "last_node_id": 10,
+  "last_link_id": 10,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "UNETLoader",
+      "pos": [40, 60],
+      "size": [280, 110],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [{"name": "MODEL", "type": "MODEL", "links": [4]}],
+      "properties": {"Node name for S&R": "UNETLoader"},
+      "widgets_values": ["zit_turbo_anime_v2_fp8.safetensors", "default"]
+    },
+    {
+      "id": 2,
+      "type": "VAEDecode",
+      "pos": [1180, 60],
+      "size": [280, 80],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {"name": "samples", "type": "LATENT", "link": 1},
+        {"name": "vae", "type": "VAE", "link": 2}
+      ],
+      "outputs": [{"name": "IMAGE", "type": "IMAGE", "links": [3]}],
+      "properties": {"Node name for S&R": "VAEDecode"},
+      "widgets_values": []
+    },
+    {
+      "id": 3,
+      "type": "SaveImage",
+      "pos": [1560, 60],
+      "size": [280, 84],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [{"name": "images", "type": "IMAGE", "link": 3}],
+      "outputs": [{"name": "images", "type": "IMAGE", "links": []}],
+      "properties": {"Node name for S&R": "SaveImage"},
+      "widgets_values": ["py_game_player/chibi_turnaround"]
+    },
+    {
+      "id": 4,
+      "type": "CLIPLoader",
+      "pos": [40, 230],
+      "size": [280, 136],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [{"name": "CLIP", "type": "CLIP", "links": [5, 6]}],
+      "properties": {"Node name for S&R": "CLIPLoader"},
+      "widgets_values": ["qwen_3_4b_fp8_mixed.safetensors", "lumina2", "default"]
+    },
+    {
+      "id": 5,
+      "type": "VAELoader",
+      "pos": [40, 426],
+      "size": [280, 84],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [{"name": "VAE", "type": "VAE", "links": [2]}],
+      "properties": {"Node name for S&R": "VAELoader"},
+      "widgets_values": ["ae.safetensors"]
+    },
+    {
+      "id": 6,
+      "type": "ModelSamplingAuraFlow",
+      "pos": [420, 60],
+      "size": [280, 110],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [{"name": "model", "type": "MODEL", "link": 4}],
+      "outputs": [{"name": "MODEL", "type": "MODEL", "links": [7]}],
+      "properties": {"Node name for S&R": "ModelSamplingAuraFlow"},
+      "widgets_values": [3, "flow"]
+    },
+    {
+      "id": 7,
+      "type": "CLIPTextEncode",
+      "pos": [420, 230],
+      "size": [280, 84],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [{"name": "clip", "type": "CLIP", "link": 5}],
+      "outputs": [{"name": "CONDITIONING", "type": "CONDITIONING", "links": [8]}],
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": [
+        "High-quality 2D anime RPG game character turnaround reference sheet showing 3 full-body views of the exact same super cute chibi fantasy adventurer girl arranged evenly in a horizontal row from left to right: (1) front view facing forward on the left, (2) right side profile view facing right in the center, (3) back view facing away on the right. She has adorable 2.5-head chibi proportions, fluffy silver-white hair with a cute crimson red ribbon bow, big sparkling golden-amber anime eyes, cheerful sweet smile, wearing a cute crimson red adventurer capelet, crisp white and royal blue fantasy tunic with gold trim, brown leather belt and cute brown adventurer boots. All 3 views are identical height and aligned on the same horizontal ground line. Crisp clean dark brown outlines, vibrant polished anime cel shading, glossy hair highlights, modern high-budget 2D RPG game art style, solid pure white background, no ground shadow, no text, no labels, no dividing lines."
+      ]
+    },
+    {
+      "id": 8,
+      "type": "CLIPTextEncode",
+      "pos": [420, 374],
+      "size": [280, 84],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [{"name": "clip", "type": "CLIP", "link": 6}],
+      "outputs": [{"name": "CONDITIONING", "type": "CONDITIONING", "links": [9]}],
+      "properties": {"Node name for S&R": "CLIPTextEncode"},
+      "widgets_values": [
+        "nsfw, nude, shadow, cast shadow, ground shadow, text, label, letters, watermark, border, grid, dividing lines, blurry, 3d, realistic, messy lines, different outfits, cropped feet, weapon, sword"
+      ]
+    },
+    {
+      "id": 9,
+      "type": "EmptySD3LatentImage",
+      "pos": [40, 570],
+      "size": [280, 136],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [{"name": "LATENT", "type": "LATENT", "links": [10]}],
+      "properties": {"Node name for S&R": "EmptySD3LatentImage"},
+      "widgets_values": [1280, 512, 1]
+    },
+    {
+      "id": 10,
+      "type": "KSampler",
+      "pos": [800, 60],
+      "size": [280, 306],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {"name": "model", "type": "MODEL", "link": 7},
+        {"name": "positive", "type": "CONDITIONING", "link": 8},
+        {"name": "negative", "type": "CONDITIONING", "link": 9},
+        {"name": "latent_image", "type": "LATENT", "link": 10}
+      ],
+      "outputs": [{"name": "LATENT", "type": "LATENT", "links": [1]}],
+      "properties": {"Node name for S&R": "KSampler"},
+      "widgets_values": [91001, "fixed", 9, 1, "euler", "simple", 1]
+    }
+  ],
+  "links": [
+    [1, 10, 0, 2, 0, "LATENT"],
+    [2, 5, 0, 2, 1, "VAE"],
+    [3, 2, 0, 3, 0, "IMAGE"],
+    [4, 1, 0, 6, 0, "MODEL"],
+    [5, 4, 0, 7, 0, "CLIP"],
+    [6, 4, 0, 8, 0, "CLIP"],
+    [7, 6, 0, 10, 0, "MODEL"],
+    [8, 7, 0, 10, 1, "CONDITIONING"],
+    [9, 8, 0, 10, 2, "CONDITIONING"],
+    [10, 9, 0, 10, 3, "LATENT"]
+  ],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

@@ -1,0 +1,60 @@
+# ComfyUI 게임 리소스 제작 워크플로우 가이드
+
+이 폴더의 `.json` 파일은 **ComfyUI Web UI 포맷**으로 저장되어 있어, 브라우저(`http://192.168.50.34:8188/`)의 ComfyUI 캔버스에 **드래그 앤 드롭**하거나 ComfyUI 좌측 Workflows 라이브러리(`py_game/` 폴더)에서 바로 열어 실행·학습할 수 있습니다.
+
+---
+
+## 저장된 워크플로우 목록
+
+### 1. [01_seamless_tile_zit.json](./01_seamless_tile_zit.json) — 심리스 바닥·발판 타일 생성
+- **사용 모델**: `zit_turbo_anime_v2_fp8.safetensors` + `qwen_3_4b_fp8_mixed.safetensors` (`lumina2`) + `ae.safetensors`
+- **핵심 노드**:
+  - `ModelSamplingAuraFlow (shift=3)` — Z-Image Turbo 계열 전용 스케줄러 시프트
+  - `SeamlessTiling (tile_x=True, tile_y=True)` + `SeamlessTilingVAE (tile_x=True, tile_y=True)` — 모델 어텐션과 VAE 디코딩 단계에서 이미지 상하좌우 경계를 순환(wrap)시켜 **후처리 없이도 수학적으로 완벽한 심리스 타일**을 생성
+  - `KSampler`: `steps=9`, `cfg=1.0`, `sampler=euler`, `scheduler=simple` (RTX 5080 기준 장당 약 4~7초)
+- **프롬프트 팁**:
+  - SDXL/Illustrious 계열보다 자연어 이해도가 높아, `flat orthogonal top-down view`, `edge to edge texture`, `no perspective`로 구도를 정확히 고정할 수 있음.
+
+---
+
+### 2. [02_chibi_turnaround_zit.json](./02_chibi_turnaround_zit.json) — 치비 캐릭터 3면도 디자인
+- **사용 모델**: `zit_turbo_anime_v2_fp8.safetensors` (해상도 `1280×512`)
+- **핵심 포인트**:
+  - 정면(`front`), 측면(`side profile`), 후면(`back`)을 **한 장의 턴어라운드 시트로 동시에 생성**해야 의상·머리색·등신대·외곽선 굵기가 4방향 모두 100% 일치함.
+  - `solid pure white background, no ground shadow, no text, no dividing lines`를 넣어 이후 자동 크롭·배경 투명화 작업을 쉽게 만듦.
+- **다음 단계 준비**:
+  - 생성된 턴어라운드에서 정면·측면·후면 포즈를 각각 `480×480` 순백 캔버스 중앙(동일 키·발밑 기준선)에 배치해 Wan 2.2 입력 이미지(`start_down.png`, `start_left.png`, `start_up.png`)로 사용.
+
+---
+
+### 3. [03_wan22_i2v_walk_cycle.json](./03_wan22_i2v_walk_cycle.json) — Wan 2.2 I2V 4-Step 걷기 애니메이션
+- **사용 모델 (Dual-Noise 구조)**:
+  - High Noise: `wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors` + `Wan2.2_I2V\wan2.2_i2v_lightx2v_4steps_lora_v1_high_noise.safetensors`
+  - Low Noise: `wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors` + `Wan2.2_I2V\wan2.2_i2v_lightx2v_4steps_lora_v1_low_noise.safetensors`
+  - Text Encoder / VAE: `umt5_xxl_fp8_e4m3fn_scaled.safetensors` (`wan`) + `wan_2.1_vae.safetensors`
+- **핵심 노드 흐름**:
+  1. `LoadImage` → `WanImageToVideo (480×480, length=33)`에 시작 포즈 이미지 주입
+  2. `ModelSamplingSD3 (shift=5)`을 High/Low 모델 양쪽에 각각 연결
+  3. **2단 `KSamplerAdvanced`**:
+     - 1단계 (High Noise): `steps=4`, `start_at_step=0`, `end_at_step=2`, `add_noise=enable`, `return_with_leftover_noise=enable`, `cfg=1.0`
+     - 2단계 (Low Noise): `steps=4`, `start_at_step=2`, `end_at_step=4`, `add_noise=disable`, `return_with_leftover_noise=disable`, `cfg=1.0`
+  4. `VAEDecode` → `SaveImage`로 33프레임을 무손실 PNG 시퀀스로 바로 저장 (RTX 5080 기준 클립당 약 10~11초!)
+- **프롬프트 노하우 (흔들림·망토 튐 방지)**:
+  - 포지티브에 `walks calmly and steadily in place`, `head remains completely upright and steady without swaying`, `red cape hangs mostly down with subtle motion` 명시
+  - 네거티브에 `head sway, head tilting, rocking side to side, exaggerated marching, high knees, billowing cape, flying cape, blinking, walking away`를 반드시 포함
+  - 길이를 `33`프레임 이상으로 뽑아야 초반 가속 구간을 건너뛰고 **왼발→양발→오른발→양발**의 완전한 1사이클 루프를 안정적으로 추출할 수 있음.
+
+---
+
+## 4. 스프라이트 시트 후처리 스크립트 ([pack_walk_sheet.py](../../tools/pack_walk_sheet.py))
+
+Wan 2.2가 출력한 PNG 프레임 시퀀스를 게임용 `walk_4dir_sheet.png` + `walk_4dir_sheet.json`으로 변환하는 파이썬 도구입니다 (`pygame-ce`만 사용).
+
+- **외곽 Flood-Fill 투명화 + 1px 디프린징**: 이미지 4변에서 시작해 흰 배경만 지우므로 은발·흰 옷에 구멍이 나지 않으며, 경계 1px의 흰 테두리(halo)까지 제거합니다.
+- **헤드-락 안정화 (Head-Lock Stabilization)**: 캐릭터 상단 36%(머리 영역)의 가로 중심(`head_cx`)을 매 프레임 셀 정중앙(`x=64`)에 고정해 AI 영상 특유의 머리 좌우 흔들림과 드리프트를 `0px`로 잡습니다.
+- **연속 루프 검증**: `idle -> f1`, 프레임 간 평균 변화량, `f8 -> f1` 루프 경계 오차를 수치로 출력해 끊김 없는 프레임을 확인합니다.
+
+```powershell
+# 실행 예시
+d:\Study\py_game\.venv\Scripts\python.exe tools\pack_walk_sheet.py <Wan2.2_프레임_폴더>
+```
