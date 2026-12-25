@@ -27,9 +27,7 @@ htmlcov/
 !.env.example
 
 # VS Code
-.vscode/*
-!.vscode/settings.json
-!.vscode/extensions.json
+.vscode/
 
 # OS
 .DS_Store
@@ -38,3 +36,7 @@ desktop.ini
 
 # Logs
 *.log
+
+# Blender
+*.blend1
+*.blend2
