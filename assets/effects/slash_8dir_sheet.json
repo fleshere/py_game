@@ -1,0 +1,51 @@
+{
+  "image": "slash_8dir_sheet.png",
+  "frame_width": 256,
+  "frame_height": 256,
+  "cols": 12,
+  "rows": 8,
+  "anchor": [
+    128,
+    184
+  ],
+  "fps": 36.0,
+  "hit_frames": [
+    4,
+    5,
+    6
+  ],
+  "attack_sequence": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11
+  ],
+  "layer_order": {
+    "down": "front",
+    "down_left": "front",
+    "left": "front",
+    "up_left": "back",
+    "up": "back",
+    "up_right": "back",
+    "right": "front",
+    "down_right": "front"
+  },
+  "directions": {
+    "down": 0,
+    "down_left": 1,
+    "left": 2,
+    "up_left": 3,
+    "up": 4,
+    "up_right": 5,
+    "right": 6,
+    "down_right": 7
+  }
+}

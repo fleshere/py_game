@@ -52,9 +52,34 @@ GRASS_LINE = (88, 148, 76)
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets" / "player"
 TILES_DIR = Path(__file__).resolve().parent.parent / "assets" / "tiles"
 EFFECTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "effects"
-SHEET_JSON = ASSETS_DIR / "walk_4dir_sheet.json"
-ATTACK_JSON = ASSETS_DIR / "attack_sheet.json"
-SLASH_JSON = EFFECTS_DIR / "slash_sheet.json"
+SHEET_8DIR_JSON = ASSETS_DIR / "walk_8dir_sheet.json"
+SHEET_JSON = SHEET_8DIR_JSON if SHEET_8DIR_JSON.exists() else (ASSETS_DIR / "walk_4dir_sheet.json")
+ATTACK_8DIR_JSON = ASSETS_DIR / "attack_8dir_sheet.json"
+ATTACK_JSON = ATTACK_8DIR_JSON if ATTACK_8DIR_JSON.exists() else (ASSETS_DIR / "attack_sheet.json")
+SLASH_8DIR_JSON = EFFECTS_DIR / "slash_8dir_sheet.json"
+SLASH_JSON = SLASH_8DIR_JSON if SLASH_8DIR_JSON.exists() else (EFFECTS_DIR / "slash_sheet.json")
+
+DIR8_TO_DIR4: dict[str, str] = {
+    "down": "down",
+    "left": "left",
+    "right": "right",
+    "up": "up",
+    "down_left": "left",
+    "up_left": "left",
+    "down_right": "right",
+    "up_right": "right",
+}
+
+VEC_TO_DIR8: dict[tuple[int, int], str] = {
+    (0, 1): "down",
+    (-1, 1): "down_left",
+    (-1, 0): "left",
+    (-1, -1): "up_left",
+    (0, -1): "up",
+    (1, -1): "up_right",
+    (1, 0): "right",
+    (1, 1): "down_right",
+}
 
 # 단차(층)별 상판 / 옆벽 / 테두리 색상 팔레트
 TIER_PALETTES: dict[
@@ -421,6 +446,7 @@ class Player25D:
         self.attack_timer = 0.0
         self.attack_cooldown = 0.0
         self.attack_spark_emitted = False
+        self.show_slash_vfx = True  # V 키로 검광 이펙트 실시간 ON/OFF 토글 가능
 
     @property
     def foot_rect(self) -> pygame.Rect:
@@ -435,7 +461,7 @@ class Player25D:
         """공격 모션을 시작합니다 (aim_dir 지정 시 해당 방향을 바라보고 공격)."""
         if self.attack_sprites is None or self.is_attacking or self.attack_cooldown > 0.0:
             return
-        if aim_dir in ("down", "left", "right", "up"):
+        if aim_dir in DIR8_TO_DIR4:
             self.direction = aim_dir
         self.is_attacking = True
         self.attack_index = 0
@@ -443,6 +469,9 @@ class Player25D:
         self.attack_spark_emitted = False
 
     def handle_keydown(self, key: int) -> None:
+        if key == pygame.K_v:
+            self.show_slash_vfx = not self.show_slash_vfx
+            return
         if key == pygame.K_z:
             self.start_attack()
             return
@@ -536,13 +565,21 @@ class Player25D:
             iy += 1.0
 
         moving_now = (ix != 0.0) or (iy != 0.0)
-        if not self.is_attacking:
-            if ix != 0.0 and iy == 0.0:
-                self.direction = "left" if ix < 0 else "right"
-            elif iy != 0.0 and ix == 0.0:
-                self.direction = "up" if iy < 0 else "down"
-            elif ix != 0.0 and iy != 0.0:
-                if self.direction in ("left", "right"):
+        if not self.is_attacking and moving_now:
+            vec_key = (
+                -1 if ix < 0 else (1 if ix > 0 else 0),
+                -1 if iy < 0 else (1 if iy > 0 else 0),
+            )
+            cand_dir = VEC_TO_DIR8.get(vec_key, self.direction)
+            if cand_dir in self.sprites.frames:
+                self.direction = cand_dir
+            else:
+                # 4방향 시트 폴백
+                if ix != 0.0 and iy == 0.0:
+                    self.direction = "left" if ix < 0 else "right"
+                elif iy != 0.0 and ix == 0.0:
+                    self.direction = "up" if iy < 0 else "down"
+                elif self.direction in ("left", "right"):
                     self.direction = "left" if ix < 0 else "right"
                 else:
                     self.direction = "up" if iy < 0 else "down"
@@ -667,9 +704,10 @@ class Player25D:
                     self.attack_cooldown = 0.06
                     break
 
-            # 타격 정점 프레임에서 시안-골드 검기 스파크 파티클 살짝 연출
+            # 타격 정점 프레임에서 시안-골드 검기 스파크 파티클 (이펙트 켜짐 상태에서만)
             if (
-                self.is_attacking
+                self.show_slash_vfx
+                and self.is_attacking
                 and not self.attack_spark_emitted
                 and self.attack_sprites.attack_sequence[self.attack_index]
                 in self.attack_sprites.hit_frames
@@ -677,10 +715,14 @@ class Player25D:
                 self.attack_spark_emitted = True
                 ox, oy = {
                     "down": (0.0, 26.0),
+                    "down_left": (-22.0, 18.0),
+                    "left": (-32.0, -8.0),
+                    "up_left": (-22.0, -26.0),
                     "up": (0.0, -34.0),
-                    "left": (-32.0, -10.0),
-                    "right": (32.0, -10.0),
-                }[self.direction]
+                    "up_right": (22.0, -26.0),
+                    "right": (32.0, -8.0),
+                    "down_right": (22.0, 18.0),
+                }.get(self.direction, (0.0, 26.0))
                 for _ in range(7):
                     ang = random.uniform(0, math.tau)
                     spd = random.uniform(35, 110)
@@ -741,11 +783,16 @@ class Player25D:
         silhouette_only: bool = False,
     ) -> None:
         sheet, col = self._active_sheet_and_col()
+        sheet_dir = (
+            self.direction
+            if self.direction in sheet.frames
+            else DIR8_TO_DIR4.get(self.direction, "down")
+        )
         dx = round(self.x - cam_x - sheet.anchor_x)
         dy = round(self.y - self.z - cam_y - sheet.anchor_y)
 
         if silhouette_only:
-            sil = sheet.silhouettes[self.direction][col]
+            sil = sheet.silhouettes[sheet_dir][col]
             surface.blit(sil, (dx, dy))
             return
 
@@ -765,10 +812,20 @@ class Player25D:
             ),
         )
 
-        # 2) 캐릭터 본체 + 분리된 검광 이펙트 런타임 합성 (공격 진행률 기준 동기화 -> 이펙트 컷수가 2배여도 100% 부드럽게 재생!)
-        frame = sheet.frames[self.direction][col]
-        if self.is_attacking and self.slash_sprites is not None and self.attack_sprites is not None:
+        # 2) 캐릭터 본체 + 분리된 검광 이펙트 런타임 합성 (show_slash_vfx=False면 순수 검 모션만 표시)
+        frame = sheet.frames[sheet_dir][col]
+        if (
+            self.show_slash_vfx
+            and self.is_attacking
+            and self.slash_sprites is not None
+            and self.attack_sprites is not None
+        ):
             vfx = self.slash_sprites
+            vfx_dir = (
+                self.direction
+                if self.direction in vfx.frames
+                else DIR8_TO_DIR4.get(self.direction, "down")
+            )
             total_char = len(self.attack_sprites.attack_sequence)
             progress = (
                 self.attack_index + self.attack_timer * self.attack_sprites.fps
@@ -778,10 +835,10 @@ class Player25D:
                 max(0, int(progress * len(vfx.attack_sequence))),
             )
             vfx_col = vfx.attack_sequence[vfx_idx]
-            vfx_frame = vfx.frames[self.direction][vfx_col]
+            vfx_frame = vfx.frames[vfx_dir][vfx_col]
             vdx = round(self.x - cam_x - vfx.anchor_x)
             vdy = round(self.y - self.z - cam_y - vfx.anchor_y)
-            if vfx.layer_order.get(self.direction, "front") == "back":
+            if vfx.layer_order.get(vfx_dir, "front") == "back":
                 surface.blit(vfx_frame, (vdx, vdy))
                 surface.blit(frame, (dx, dy))
             else:
@@ -1093,15 +1150,22 @@ def main() -> None:
                 and event.button == 1
                 and not cleared
             ):
-                # 마우스 좌클릭: 클릭한 방향(4방향 중 가장 가까운 방향)을 향해 공격!
+                # 마우스 좌클릭: 클릭한 각도(8방향 중 가장 가까운 방향)를 향해 공격!
                 mx, my = event.pos
                 px = player.x - cam_x
                 py = player.y - player.z - cam_y - 36
-                dx_m, dy_m = mx - px, my - py
-                if abs(dx_m) >= abs(dy_m):
-                    aim_dir = "right" if dx_m >= 0 else "left"
-                else:
-                    aim_dir = "down" if dy_m >= 0 else "up"
+                ang = math.degrees(math.atan2(my - py, mx - px))  # -180..180 (0=우, 90=하, -90=상)
+                octant = round(ang / 45.0) % 8
+                aim_dir = [
+                    "right",
+                    "down_right",
+                    "down",
+                    "down_left",
+                    "left",
+                    "up_left",
+                    "up",
+                    "up_right",
+                ][octant]
                 player.start_attack(aim_dir=aim_dir)
 
         keys = pygame.key.get_pressed()
