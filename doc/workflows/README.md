@@ -1,4 +1,7 @@
-# ComfyUI 게임 리소스 제작 워크플로우 가이드
+# 게임 리소스 제작 워크플로우 가이드
+
+> **[필독 — 무에서 완성까지 최적 제작 파이프라인 (Golden Path)](./OPTIMAL_PIPELINE.md)**  
+> 시행착오를 모두 걷어내고 **타일(ComfyUI Z-Image) → 8방향 걷기(ComfyUI Wan 2.2) → 8방향 공격·액션(Blender 5.3 → Nano Banana 3) → 분리 검광 이펙트**까지 검증된 최단 경로와 프롬프트·명령어를 한 문서에 정리했습니다.
 
 이 폴더의 `.json` 파일은 **ComfyUI Web UI 포맷**으로 저장되어 있어, 브라우저(`http://192.168.50.34:8188/`)의 ComfyUI 캔버스에 **드래그 앤 드롭**하거나 ComfyUI 좌측 Workflows 라이브러리(`py_game/` 폴더)에서 바로 열어 실행·학습할 수 있습니다.
 
@@ -59,7 +62,19 @@
 
 ---
 
-## 5. 스프라이트 시트 후처리 스크립트
+### 5. [05_wan22_i2v_8dir_walk.json](./05_wan22_i2v_8dir_walk.json) — Wan 2.2 I2V 8방향(대각선 포함) 걷기 모션
+- **사용 모델**: `03_wan22_i2v_walk_cycle.json`과 동일한 Wan 2.2 14B Dual-Noise + LightX2V 4-Step LoRA 구조 (`480×480`, `length=33`)
+- **8방향 제작 핵심 포인트 (5방향 생성 + 3방향 미러링)**:
+  1. **고유 5방향만 생성**: 정면(`down`), 남서 45°(`down_left`), 서(`left`), 북서 45°(`up_left`), 북(`up`) 5종만 Wan 2.2로 렌더링하고, 나머지 3방향(`up_right`, `right`, `down_right`)은 후처리에서 좌우 대칭 미러링해 비용·시간을 절감하면서 100% 대칭을 보장함.
+  2. **대각선 각도 고정 프롬프트 (`down_left` / `up_left`)**:
+     - 포지티브에 `in a 3/4 front-left diagonal view (facing 45 degrees bottom-left)` / `maintains the exact 3/4 front-left angle the entire time without turning` 명시
+     - 네거티브에 `turning to front, turning to side, rotating angle`을 넣어 영상 도중 정면이나 측면으로 몸이 돌아가는 현상을 방지
+  3. **나노바나나 리파인 연계**:
+     - Wan 2.2로 자연스러운 8프레임 보행 움직임과 헤드-락 정렬을 먼저 확보한 뒤, 흑배경 시트(`walk_8dir_sheet_blackbg.png`)를 나노바나나에 넣어 선명도와 디테일을 최종 리파인하는 하이브리드 워크플로우에 최적화됨.
+
+---
+
+## 6. 스프라이트 시트 후처리 스크립트
 
 ### A. 걷기 시트 ([pack_walk_sheet.py](../../tools/pack_walk_sheet.py))
 
@@ -90,3 +105,25 @@ d:\Study\py_game\.venv\Scripts\python.exe tools\pack_walk_sheet.py <Wan2.2_프�
 # 실행 예시
 d:\Study\py_game\.venv\Scripts\python.exe tools\pack_attack_sheet.py <Wan2.2_순수검_프레임_폴더>
 ```
+
+### C. 8방향 걷기 시트 ([pack_walk_8dir_sheet.py](../../tools/pack_walk_8dir_sheet.py))
+
+고유 5방향(`down`, `down_left`, `left`, `up_left`, `up`)의 33프레임 Wan 2.2 클립에서 **자동 최적 8프레임 루프 탐색 + 헤드-락 안정화 + 양발 착지 정지(Idle) 포즈 보정 + 3방향 좌우 대칭 미러링**을 수행해 `9열×8행 (1152×1024)` 시트를 생성합니다.
+
+- **출력 파일 3종**:
+  - `assets/player/walk_8dir_sheet.png` + `walk_8dir_sheet.json` (게임 즉시 로드용 투명 RGBA 시트)
+  - `assets/player/walk_8dir_sheet_blackbg.png` (나노바나나 리파인 입력용 순수 검은 배경 시트)
+- **정지 포즈(Col 0) 보정**: 입력 1번 프레임이 걷는 도중(한 발 든 자세)일 수 있으므로, 발 폭과 양발 높이 차가 가장 작은 양발 착지 프레임을 `Col 0 (idle)`로 자동/수동 지정해 정지 시 자연스럽게 서 있도록 처리합니다.
+
+```powershell
+# 실행 예시
+d:\Study\py_game\.venv\Scripts\python.exe tools\pack_walk_8dir_sheet.py <Wan2.2_8방향_프레임_폴더>
+```
+
+### D. Blender 5.3 3D 마네킹 렌더러 & NB3 8방향 공격 시트 조립기
+
+- **[blender_chibi_mannequin.py](../../tools/blender_chibi_mannequin.py)**: Blender 5.3 헤드리스 EEVEE로 2.5등신 치비 3D 툰 마네킹(2톤 셀 셰이딩 + Inverted-Hull 외곽선 + 2.5D 직교 5방향 카메라)을 0.8초/방향으로 렌더링하고 편집 가능한 [chibi_swordswoman_rig.blend](../../assets/blender/chibi_swordswoman_rig.blend)를 저장합니다.
+- **[render_ik_attack_mannequin.py](../../tools/render_ik_attack_mannequin.py)**: Blender 없이 순수 `pygame` 2-Bone IK 수학만으로 `3×2` 마네킹 그리드와 확인용 8방향 GIF를 빠르게 뽑는 경량 대체 렌더러입니다.
+- **[pack_nb3_attack_8dir.py](../../tools/pack_nb3_attack_8dir.py)**: Nano Banana 3가 생성한 5방향 `3×2` 그리드(`1248×832`)를 자동 슬라이스 → 금속 반사광 보호 누끼 → `walk_8dir_sheet.png` 기준 **머리 크기 `1.00x` 정규화** + **양발 `0.0px` 앵커 락** → 3방향 미러링하여 `assets/player/attack_8dir_sheet.png`+`.json` (`256×256`, `6×8`)과 동기화된 `assets/effects/slash_8dir_sheet.png`+`.json` (`256×256`, `12×8`, `36 FPS`)을 한 번에 생성합니다.
+
+> 자세한 실행 순서, 프롬프트 템플릿, 검수 체크리스트는 **[OPTIMAL_PIPELINE.md](./OPTIMAL_PIPELINE.md)**를 참고하세요.
